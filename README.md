@@ -4,7 +4,15 @@ Turn a phone into a high-quality, reliable live camera for OBS: 4K, high bitrate
 controls, and a branded "We'll be right back" screen that viewers see automatically if the phone
 drops out.
 
-**Download:** the Windows setup and the Android app are on the
+## Download
+
+- **Phone (Android):** [StreamLens.apk](https://github.com/Kula80/streamlens/releases/latest/download/StreamLens.apk).
+  Open the link on the phone and tap the download to install it; the first time, Android asks you to
+  allow installs from your browser or file manager. Choose **Update** if an older StreamLens is installed.
+- **Computer (Windows 10/11):** [StreamLens-Setup.exe](https://github.com/Kula80/streamlens/releases/latest/download/StreamLens-Setup.exe).
+  If Windows warns about it, see *If Windows blocks the installer* in [windows/README.md](windows/README.md).
+
+Both links always give the newest version. Release notes and older versions are on the
 [Releases page](https://github.com/Kula80/streamlens/releases).
 
 ```
