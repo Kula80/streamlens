@@ -28,6 +28,7 @@ Phone (Android app)  ──SRT over Wi-Fi / Ethernet / USB tethering──►  O
 - Service mode while live: screen stays on, Wi-Fi power saving off, optional Do Not Disturb.
 - Network check with plain-language advice (2.4 vs 5 GHz, weak signal, mobile data).
 - Status bar: link state, bitrate, round-trip time, packet loss, phone temperature and battery.
+- Sends its battery level to StreamLens for Windows, which shows it and warns before it runs out.
 
 **OBS script** (`obs/streamlens.lua`)
 

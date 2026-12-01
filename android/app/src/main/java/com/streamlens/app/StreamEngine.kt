@@ -1,15 +1,20 @@
 package com.streamlens.app
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Size
 import android.view.Surface
 import com.streamlens.app.camera.CameraController
 import com.streamlens.app.camera.CameraControls
 import com.streamlens.app.encode.VideoEncoder
+import com.streamlens.app.mux.PhoneInfoSei
 import com.streamlens.app.mux.TsMuxer
 import com.streamlens.app.net.SenderStats
 import com.streamlens.app.net.SrtSender
@@ -103,6 +108,7 @@ class StreamEngine(private val context: Context, private val onStatus: (EngineSt
             bitrateBps = bitrate,
             onFrame = { data, ptsUs, key -> newSender.offer(muxer.mux(data, ptsUs, key), key) },
             onError = { e -> update { it.copy(error = "Encoder error: ${e.message}") } },
+            extraNal = phoneInfoEverySecond(codec == Codec.HEVC),
         )
         encoder = newEncoder
         sender = newSender
@@ -116,6 +122,23 @@ class StreamEngine(private val context: Context, private val onStatus: (EngineSt
         }
         openCamera(listOf(preview, newEncoder.inputSurface), fps)
         newSender.start()
+    }
+
+    /** Puts the battery level into the video about once a second, so StreamLens for Windows can show it. */
+    private fun phoneInfoEverySecond(hevc: Boolean): () -> ByteArray? {
+        var lastMs = 0L
+        return {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastMs < 1000) null else {
+                lastMs = now
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { b ->
+                    val level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 /
+                        b.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    val charging = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                    if (level < 0) null else PhoneInfoSei.nal(hevc, PhoneInfoSei.text(level, charging))
+                }
+            }
+        }
     }
 
     fun stopLive(reopenPreview: Boolean = true) {

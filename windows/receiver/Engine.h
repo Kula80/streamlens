@@ -23,6 +23,9 @@ public:
         bool live = false;
         bool everConnected = false;
         std::string text;  // plain words, e.g. "Phone connected: 3840x2160 HEVC (graphics card)"
+        // The phone's battery as last reported (kept after it drops, so it shows if the phone ran out).
+        int battery = -1;  // percent, -1 until the phone has said
+        bool charging = false;
     };
     using StatusFn = std::function<void(const Status&)>;
 
@@ -52,6 +55,7 @@ private:
         std::vector<uint8_t> standBy;       // shown on request ("Show now")
     };
     std::shared_ptr<const Screens> drawScreens();
+    void phoneInfo(const PhoneInfo& info);
     // What the camera shows now: phone, right-back screen, or the last phone picture. Needs lock_.
     const std::vector<uint8_t>& shownLocked();
     void sendLoop();

@@ -65,8 +65,8 @@ void fillBlack(std::vector<uint8_t>& nv12, int width, int height) {
 
 }  // namespace
 
-Receiver::Receiver(Config config, FrameFn onFrame, StateFn onState)
-    : config_(config), onFrame_(std::move(onFrame)), onState_(std::move(onState)) {
+Receiver::Receiver(Config config, FrameFn onFrame, StateFn onState, InfoFn onInfo)
+    : config_(config), onFrame_(std::move(onFrame)), onState_(std::move(onState)), onInfo_(std::move(onInfo)) {
     // Expected hiccups (a damaged packet, a busy port) are reported in plain words through onState instead.
     av_log_set_level(AV_LOG_FATAL);
 }
@@ -187,6 +187,8 @@ bool Receiver::session() {
                 av_packet_unref(pkt);
                 continue;
             }
+            PhoneInfo info;
+            if (onInfo_ && findPhoneInfo(pkt->data, pkt->size, dec->codec_id == AV_CODEC_ID_HEVC, info)) onInfo_(info);
             int sent = avcodec_send_packet(dec, pkt);
             av_packet_unref(pkt);
             if (sent < 0 && sent != AVERROR(EAGAIN)) continue;  // a damaged packet; the next keyframe repairs it

@@ -61,7 +61,8 @@ bool Engine::start() {
                                                : "Waiting for the phone on port " + std::to_string(config_.port) + "...";
             }
             report(text);
-        });
+        },
+        [this](const PhoneInfo& info) { phoneInfo(info); });
     receiver_->start();
     sender_ = std::thread([this] { sendLoop(); });
     watcher_ = std::thread([this] { watchSettings(); });
@@ -97,6 +98,18 @@ void Engine::report(std::string text) {
         // Retries repeat the same state; report it once.
         if (text == status_.text) return;
         status_.text = std::move(text);
+        copy = status_;
+    }
+    if (onStatus_) onStatus_(copy);
+}
+
+void Engine::phoneInfo(const PhoneInfo& info) {
+    Status copy;
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        if (info.battery == status_.battery && info.charging == status_.charging) return;
+        status_.battery = info.battery;
+        status_.charging = info.charging;
         copy = status_;
     }
     if (onStatus_) onStatus_(copy);

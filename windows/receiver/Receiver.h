@@ -8,6 +8,8 @@
 #include <string>
 #include <thread>
 
+#include "PhoneInfo.h"
+
 struct AVFrame;
 
 // Waits for the phone as an SRT listener, decodes its video (on the graphics card when possible) and
@@ -32,8 +34,10 @@ public:
     using FrameFn = std::function<void(const uint8_t* nv12)>;
     // detail: e.g. "3840x2160 HEVC (graphics card)" when live.
     using StateFn = std::function<void(State, const std::string& detail)>;
+    // The phone's battery, about once a second while live. Called on the receive thread.
+    using InfoFn = std::function<void(const PhoneInfo&)>;
 
-    Receiver(Config config, FrameFn onFrame, StateFn onState);
+    Receiver(Config config, FrameFn onFrame, StateFn onState, InfoFn onInfo = nullptr);
     ~Receiver();
 
     void start();
@@ -49,6 +53,7 @@ private:
     Config config_;
     FrameFn onFrame_;
     StateFn onState_;
+    InfoFn onInfo_;
     std::thread receiveThread_;
     std::thread outputThread_;
     std::atomic<bool> stopping_{false};

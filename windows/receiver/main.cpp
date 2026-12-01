@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -54,7 +55,20 @@ int main(int argc, char** argv) {
     }
 
     const std::wstring settingsPath = slateSettingsPath();
-    Engine engine(config, fps, settingsPath, [](const Engine::Status& s) { std::printf("%s\n", s.text.c_str()); });
+    std::mutex printLock;  // the engine reports from more than one thread
+    std::string lastText;
+    int lastBattery = -1;
+    bool lastCharging = false;
+    Engine engine(config, fps, settingsPath, [&](const Engine::Status& s) {
+        std::lock_guard<std::mutex> g(printLock);
+        if (s.text != lastText) std::printf("%s\n", s.text.c_str());
+        if (s.battery >= 0 && (s.battery != lastBattery || s.charging != lastCharging)) {
+            std::printf("Phone battery: %d%%%s\n", s.battery, s.charging ? " (charging)" : "");
+        }
+        lastText = s.text;
+        lastBattery = s.battery;
+        lastCharging = s.charging;
+    });
     if (!engine.start()) {
         std::printf("StreamLens Camera couldn't start. Is StreamLens already running?\n");
         return 1;

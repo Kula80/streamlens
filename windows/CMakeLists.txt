@@ -28,7 +28,7 @@ target_include_directories(StreamLensCamera PUBLIC camera/streamlenscam)
 target_link_libraries(StreamLensCamera PRIVATE softcamcore strmiids winmm ole32 oleaut32 uuid advapi32 user32)
 
 # --- Engine: receiver, right-back screen, camera feed ----------------------------------------------
-add_library(engine STATIC receiver/Engine.cpp receiver/Receiver.cpp receiver/Slate.cpp)
+add_library(engine STATIC receiver/Engine.cpp receiver/Receiver.cpp receiver/Slate.cpp receiver/PhoneInfo.cpp)
 target_include_directories(engine PUBLIC receiver ${FFMPEG_DIR}/include)
 target_link_directories(engine PUBLIC ${FFMPEG_DIR}/lib)
 target_link_libraries(engine PUBLIC StreamLensCamera avformat avcodec avutil swscale gdiplus shell32 ole32)
@@ -42,6 +42,10 @@ target_link_libraries(StreamLens PRIVATE engine ${WEBVIEW2_DIR}/build/native/x64
 # --- streamlens-cli.exe: same engine, prints to a console (tests, troubleshooting) -----------------
 add_executable(streamlens-cli receiver/main.cpp)
 target_link_libraries(streamlens-cli PRIVATE engine)
+
+# --- phoneinfo-test.exe: reads the phone's battery message the way the phone writes it -------------
+add_executable(phoneinfo-test tests/PhoneInfoTest.cpp receiver/PhoneInfo.cpp)
+target_include_directories(phoneinfo-test PRIVATE receiver)
 
 # The app needs FFmpeg's DLLs and its page next to it.
 add_custom_command(TARGET StreamLens POST_BUILD

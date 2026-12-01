@@ -26,6 +26,8 @@ class VideoEncoder(
     bitrateBps: Int,
     private val onFrame: (data: ByteArray, ptsUs: Long, keyFrame: Boolean) -> Unit,
     private val onError: (Exception) -> Unit,
+    /** Extra NAL units (e.g. phone status) to put before this frame's picture, or null for none. */
+    private val extraNal: () -> ByteArray? = { null },
 ) {
     companion object {
         private const val TAG = "VideoEncoder"
@@ -113,10 +115,13 @@ class VideoEncoder(
         }
         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
         val csd = if (key) config ?: ByteArray(0) else ByteArray(0)
-        val frame = ByteArray(aud.size + csd.size + bytes.size)
+        // Order inside an access unit: delimiter, parameter sets, SEI, then the picture itself.
+        val sei = extraNal() ?: ByteArray(0)
+        val frame = ByteArray(aud.size + csd.size + sei.size + bytes.size)
         System.arraycopy(aud, 0, frame, 0, aud.size)
         System.arraycopy(csd, 0, frame, aud.size, csd.size)
-        System.arraycopy(bytes, 0, frame, aud.size + csd.size, bytes.size)
+        System.arraycopy(sei, 0, frame, aud.size + csd.size, sei.size)
+        System.arraycopy(bytes, 0, frame, aud.size + csd.size + sei.size, bytes.size)
         onFrame(frame, info.presentationTimeUs, key)
     }
 

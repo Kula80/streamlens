@@ -6,7 +6,9 @@ Zoom, Teams and browsers can pick like any webcam. People install it with **Stre
 ## What people get
 
 - **StreamLens window** (`receiver/App.cpp`, page in `app/ui/index.html`, shown with WebView2): whether
-  the phone is connected, this computer's address, a warning with the exact fix when Windows Firewall
+  the phone is connected, the phone's battery (with a warning and a Windows alert at 20%, 10% and 5%,
+  read from a small message the phone puts in its video; `receiver/PhoneInfo.cpp`), this computer's
+  address, a warning with the exact fix when Windows Firewall
   would block the phone (it reads the real firewall rules for StreamLens.exe), right-back screen
   settings with a live preview, Automatic / Show now / Keep hidden, camera size, start with Windows.
   Closing the window keeps StreamLens running in the tray; only one copy runs at a time.

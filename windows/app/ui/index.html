@@ -77,6 +77,13 @@
   ul.events { list-style: none; margin: 0; padding: 0; font-size: 12.5px; color: var(--muted); }
   ul.events li { padding: 3px 0; border-bottom: 1px dashed var(--line); user-select: text; }
   ul.events li:last-child { border-bottom: 0; color: var(--text); }
+  .battery { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; }
+  .battery .cell { position: relative; width: 30px; height: 14px; border: 2px solid var(--muted); border-radius: 3px; }
+  .battery .cell::after { content: ""; position: absolute; right: -6px; top: 3px; width: 3px; height: 4px;
+                          background: var(--muted); border-radius: 0 1px 1px 0; }
+  .battery .fill { display: block; height: 100%; background: var(--live); }
+  .battery.low .fill { background: var(--warn); }
+  .battery.critical .fill { background: var(--bad); }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -98,6 +105,12 @@
       <p class="small muted" style="margin:6px 0 14px">This is exactly what OBS receives from StreamLens Camera.</p>
       <p id="phoneTitle" class="big">Waiting for the phone</p>
       <p id="phoneDetail" class="muted">On your phone, open StreamLens and tap <b>Go live</b>. It finds this computer by itself.</p>
+      <div id="battery" class="battery hidden">
+        <span class="cell"><span class="fill" id="batteryFill"></span></span><span id="batteryText"></span>
+      </div>
+      <div id="batteryBanner" class="banner hidden">
+        <b>The phone's battery is low.</b> Plug in its charger, or the stream will drop when the battery runs out.
+      </div>
       <div class="small muted" style="margin-top:10px">
         This computer: <span id="addresses">…</span> · port <span class="addr">9710</span>
       </div>
@@ -277,13 +290,23 @@
       case "status": {
         const pill = $("pill");
         pill.className = "pill" + (m.live ? " live" : m.everConnected ? " dropped" : "");
-        $("pillText").textContent = m.live ? "Phone live" : m.everConnected ? "Phone dropped" : "Waiting for phone";
+        $("pillText").textContent = m.live ? "Phone live" + (m.battery >= 0 ? " · battery " + m.battery + "%" : "")
+          : m.everConnected ? "Phone dropped" : "Waiting for phone";
         $("phoneTitle").textContent = m.live ? "Phone connected" : m.everConnected ? "Phone dropped" : "Waiting for the phone";
         $("phoneDetail").innerHTML = m.live
           ? "Sending " + m.text.replace("Phone connected: ", "") + " to StreamLens Camera."
           : m.everConnected
             ? "Viewers see the right-back screen. StreamLens switches back as soon as the phone reconnects."
             : "On your phone, open StreamLens and tap <b>Go live</b>. It finds this computer by itself.";
+        const b = m.battery;
+        if (b >= 0) {
+          $("batteryFill").style.width = Math.max(4, b) + "%";
+          $("battery").className = "battery" + (m.charging ? "" : b <= 10 ? " critical" : b <= 20 ? " low" : "");
+          $("batteryText").textContent = (m.live ? "Phone battery " : "Phone battery when last heard from: ") + b + "%" +
+            (m.charging ? " · charging" : "");
+        }
+        $("battery").classList.toggle("hidden", b < 0);
+        $("batteryBanner").classList.toggle("hidden", !(m.live && b >= 0 && b <= 20 && !m.charging));
         $("events").innerHTML = "";
         for (const e of m.events) { const li = document.createElement("li"); li.textContent = e; $("events").appendChild(li); }
         if (!m.events.length) $("events").innerHTML = "<li>Nothing yet.</li>";

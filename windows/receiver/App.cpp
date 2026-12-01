@@ -274,7 +274,8 @@ void sendStatus() {
     for (size_t i = 0; i < g_events.size(); i++) events += (i ? "," : "") + json(g_events[i]);
     events += "]";
     post("{\"type\":\"status\",\"live\":" + std::string(json(s.live)) + ",\"everConnected\":" + json(s.everConnected) +
-         ",\"text\":" + json(s.text) + ",\"events\":" + events + "}");
+         ",\"text\":" + json(s.text) + ",\"battery\":" + std::to_string(s.battery) +
+         ",\"charging\":" + json(s.charging) + ",\"events\":" + events + "}");
 }
 
 void sendNetwork(bool force) {
@@ -423,13 +424,51 @@ void addTrayIcon() {
     Shell_NotifyIconW(NIM_ADD, &g_tray);
 }
 
-void trayBalloon(const wchar_t* title, const wchar_t* text) {
+void trayBalloon(const wchar_t* title, const wchar_t* text, DWORD icon = NIIF_INFO) {
     g_tray.uFlags = NIF_INFO;
     wcscpy_s(g_tray.szInfoTitle, title);
     wcscpy_s(g_tray.szInfo, text);
-    g_tray.dwInfoFlags = NIIF_INFO;
+    g_tray.dwInfoFlags = icon;
     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
     g_tray.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+}
+
+void addEvent(const std::string& text) {
+    g_events.push_back(text);
+    while (g_events.size() > 8) g_events.pop_front();
+}
+
+// Warns (also with the window closed) before the phone's battery runs out and drops the stream, and says
+// so if the phone drops with an almost empty battery.
+void batteryAlerts(const Engine::Status& s) {
+    static int warnedAt = 101;  // lowest level already warned about
+    static bool wasLive = false;
+    const bool dropped = wasLive && !s.live;
+    wasLive = s.live;
+    if (s.battery < 0) return;
+    if (dropped && !s.charging && s.battery <= 5) {
+        addEvent("Phone dropped with its battery at " + std::to_string(s.battery) + "%. It may have run out.");
+        trayBalloon(L"Phone dropped: battery almost empty",
+                    (L"Its battery was at " + std::to_wstring(s.battery) +
+                     L"%. Charge the phone, then tap Go live again.").c_str(),
+                    NIIF_WARNING);
+        return;
+    }
+    if (s.charging || s.battery > 25) {
+        warnedAt = 101;  // charged up again: warn afresh next time
+        return;
+    }
+    if (!s.live) return;
+    for (int level : {5, 10, 20}) {
+        if (s.battery <= level && warnedAt > level) {
+            warnedAt = level;
+            addEvent("Phone battery low: " + std::to_string(s.battery) + "%. Plug in the phone's charger.");
+            trayBalloon((L"Phone battery low: " + std::to_wstring(s.battery) + L"%").c_str(),
+                        L"Plug in the phone's charger, or the stream will drop when the battery runs out.",
+                        NIIF_WARNING);
+            break;
+        }
+    }
 }
 
 void createWebView() {
@@ -543,9 +582,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_ENGINE_STATUS: {
             Engine::Status s = g_engine->status();
-            g_events.push_back(s.text);
-            while (g_events.size() > 8) g_events.pop_front();
-            wcscpy_s(g_tray.szTip, s.live ? L"StreamLens: phone connected" : L"StreamLens: waiting for the phone");
+            // Battery updates arrive with an unchanged message; only new messages are events.
+            if (g_events.empty() || g_events.back() != s.text) addEvent(s.text);
+            batteryAlerts(s);
+            std::wstring tip = s.live ? L"StreamLens: phone connected" : L"StreamLens: waiting for the phone";
+            if (s.live && s.battery >= 0) tip += L" (battery " + std::to_wstring(s.battery) + L"%)";
+            wcscpy_s(g_tray.szTip, tip.c_str());
             Shell_NotifyIconW(NIM_MODIFY, &g_tray);
             sendStatus();
             return 0;
