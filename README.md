@@ -4,6 +4,9 @@ Turn a phone into a high-quality, reliable live camera for OBS: 4K, high bitrate
 controls, and a branded "We'll be right back" screen that viewers see automatically if the phone
 drops out.
 
+**Download:** the Windows setup and the Android app are on the
+[Releases page](https://github.com/Kula80/streamlens/releases).
+
 ```
 Phone (Android app)  ──SRT over Wi-Fi / Ethernet / USB tethering──►  OBS (Media Source)  ──►  YouTube / Facebook
                                                                        └─ streamlens.lua: right-back screen
@@ -80,9 +83,7 @@ The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Insta
 
 ## Roadmap
 
-- **v1.1:** 10-bit / HLG, phone audio, automatic discovery of the OBS computer, local backup
-  recording, phone health shown inside OBS.
-- **v2:** branding pack: starting soon (countdown), prayer in progress, thank you, overlays, saved
-  messages, templates. Could reuse `church-overlay`.
+- **v1.1:** 10-bit / HLG, phone audio, local backup recording, phone health shown inside OBS.
+- **v2:** branding pack: starting soon (countdown), thank you, overlays, saved messages, templates.
 - **v3:** direct mode: stream from the phone straight to YouTube or Facebook.
 - iPhone app.
