@@ -26,6 +26,8 @@ Phone (Android app)  ──SRT over Wi-Fi / Ethernet / USB tethering──►  O
 
 - 4K, 1080p or 720p at 24/25/30/50/60 fps, HEVC or H.264, 2–100 Mbps. Steps down by itself if the
   phone can't do the chosen format.
+- **Press and hold the picture** to lock exposure, focus and colour as they are, so light changes
+  don't change the picture (tap the yellow box to go back to auto).
 - Pro controls: exposure lock, EV, manual ISO and shutter, white balance presets and lock, manual
   focus, zoom (uses the telephoto lens on phones that support it), and **Look: natural**, which
   turns off the phone's noise reduction and over-sharpening.
@@ -37,6 +39,9 @@ Phone (Android app)  ──SRT over Wi-Fi / Ethernet / USB tethering──►  O
 - Network check with plain-language advice (2.4 vs 5 GHz, weak signal, mobile data).
 - Status bar: link state, bitrate, round-trip time, packet loss, phone temperature and battery.
 - Sends its battery level to StreamLens for Windows, which shows it and warns before it runs out.
+- **Camera remote control:** change zoom, brightness, exposure, white balance and focus, or lock the
+  picture, from the StreamLens window on the computer, so one person can run the camera from the
+  control room.
 
 **OBS script** (`obs/streamlens.lua`)
 

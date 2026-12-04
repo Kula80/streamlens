@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "PhoneControl.h"
 #include "Receiver.h"
 #include "Slate.h"
 
@@ -26,6 +27,8 @@ public:
         // The phone's battery as last reported (kept after it drops, so it shows if the phone ran out).
         int battery = -1;  // percent, -1 until the phone has said
         bool charging = false;
+        // The phone camera's settings for the remote controls ("key=value;..."), "" when they're unavailable.
+        std::string camera;
     };
     using StatusFn = std::function<void(const Status&)>;
 
@@ -45,6 +48,8 @@ public:
     // Copies the picture StreamLens Camera is showing right now (NV12, width() × height()), for the
     // preview in the StreamLens window.
     void copyShownFrame(std::vector<uint8_t>& out);
+    // Changes the phone's camera, for example "zoom 2.5" (see PhoneControl). False if it isn't reachable.
+    bool cameraCommand(const std::string& command) { return control_ && control_->send(command); }
     int width() const { return config_.outWidth; }
     int height() const { return config_.outHeight; }
 
@@ -68,6 +73,7 @@ private:
     StatusFn onStatus_;
     void* camera_ = nullptr;
     std::unique_ptr<Receiver> receiver_;
+    std::unique_ptr<PhoneControl> control_;
     std::thread sender_;
     std::thread watcher_;
     std::atomic<bool> running_{false};

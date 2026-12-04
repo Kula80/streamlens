@@ -275,7 +275,7 @@ void sendStatus() {
     events += "]";
     post("{\"type\":\"status\",\"live\":" + std::string(json(s.live)) + ",\"everConnected\":" + json(s.everConnected) +
          ",\"text\":" + json(s.text) + ",\"battery\":" + std::to_string(s.battery) +
-         ",\"charging\":" + json(s.charging) + ",\"events\":" + events + "}");
+         ",\"charging\":" + json(s.charging) + ",\"camera\":" + json(s.camera) + ",\"events\":" + events + "}");
 }
 
 void sendNetwork(bool force) {
@@ -383,6 +383,8 @@ void onPageMessage(const std::string& message) {
         const std::string& v = args["value"];
         g_engine->setMode(v == "show" ? Engine::Mode::ShowNow : v == "hide" ? Engine::Mode::KeepHidden : Engine::Mode::Automatic);
         sendMode();
+    } else if (command == "cam") {
+        g_engine->cameraCommand(args["cmd"]);
     } else if (command == "autostart") {
         setAutostart(args["on"] == "1");
         sendPrefs();

@@ -39,10 +39,21 @@ bool parse(const std::string& text, PhoneInfo& out) {
             const std::string key = item.substr(0, eq), value = item.substr(eq + 1);
             if (key == "battery") info.battery = std::atoi(value.c_str());
             else if (key == "charging") info.charging = value == "1";
+            else if (key == "ip" && value.size() <= 15 && value.find_first_not_of("0123456789.") == std::string::npos)
+                info.ip = value;
+            else if (key == "ctl") info.controlPort = std::atoi(value.c_str());
+            else if (key == "key" && value.size() <= 64 &&
+                     value.find_first_not_of("0123456789abcdef") == std::string::npos)
+                info.controlKey = value;
         }
         start = end + 1;
     }
     if (info.battery < 0 || info.battery > 100) return false;
+    if (info.ip.empty() || info.controlKey.empty() || info.controlPort <= 0 || info.controlPort > 65535) {
+        info.ip.clear();
+        info.controlKey.clear();
+        info.controlPort = 0;
+    }
     out = info;
     return true;
 }

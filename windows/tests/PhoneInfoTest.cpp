@@ -57,6 +57,19 @@ int main() {
     check(findPhoneInfo(frame.data(), frame.size(), false, info) && info.battery == 100,
           "unknown extra fields are ignored");
 
+    frame = join({hevcAud, sei(true, "battery=57;charging=0;ip=192.168.1.23;ctl=9711;key=0a1b2c3d4e5f6071"), hevcSlice});
+    check(findPhoneInfo(frame.data(), frame.size(), true, info) && info.battery == 57 && info.ip == "192.168.1.23" &&
+              info.controlPort == 9711 && info.controlKey == "0a1b2c3d4e5f6071",
+          "camera remote control address and key");
+
+    frame = join({hevcAud, sei(true, "battery=57;charging=0;ip=192.168.1.23;ctl=9711"), hevcSlice});
+    check(findPhoneInfo(frame.data(), frame.size(), true, info) && info.controlPort == 0 && info.ip.empty(),
+          "no remote control without a key");
+
+    frame = join({hevcAud, sei(true, "battery=57;charging=0;ip=evil.example;ctl=9711;key=0a1b"), hevcSlice});
+    check(findPhoneInfo(frame.data(), frame.size(), true, info) && info.controlPort == 0,
+          "only a plain address is accepted");
+
     frame = join({hevcAud, hevcSlice});
     check(!findPhoneInfo(frame.data(), frame.size(), true, info), "frame without the message");
 

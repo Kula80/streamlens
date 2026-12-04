@@ -28,10 +28,11 @@ target_include_directories(StreamLensCamera PUBLIC camera/streamlenscam)
 target_link_libraries(StreamLensCamera PRIVATE softcamcore strmiids winmm ole32 oleaut32 uuid advapi32 user32)
 
 # --- Engine: receiver, right-back screen, camera feed ----------------------------------------------
-add_library(engine STATIC receiver/Engine.cpp receiver/Receiver.cpp receiver/Slate.cpp receiver/PhoneInfo.cpp)
+add_library(engine STATIC receiver/Engine.cpp receiver/Receiver.cpp receiver/Slate.cpp receiver/PhoneInfo.cpp
+    receiver/PhoneControl.cpp)
 target_include_directories(engine PUBLIC receiver ${FFMPEG_DIR}/include)
 target_link_directories(engine PUBLIC ${FFMPEG_DIR}/lib)
-target_link_libraries(engine PUBLIC StreamLensCamera avformat avcodec avutil swscale gdiplus shell32 ole32)
+target_link_libraries(engine PUBLIC StreamLensCamera avformat avcodec avutil swscale gdiplus shell32 ole32 ws2_32)
 
 # --- StreamLens.exe: the app with a window ----------------------------------------------------------
 add_executable(StreamLens WIN32 receiver/App.cpp app/streamlens.rc)

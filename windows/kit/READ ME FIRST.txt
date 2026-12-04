@@ -28,6 +28,9 @@ right back." and switches back to the phone by itself when it reconnects. Set yo
 logo, photo, colour and message in the StreamLens window; the preview shows what viewers will see.
 
 GOOD TO KNOW
+- PHONE CAMERA CONTROLS in the StreamLens window change the phone's zoom, brightness, colour and
+  focus, and Lock picture keeps it steady when the lights change, so you don't have to walk to the
+  phone. They appear once the phone is live (update the phone app too).
 - The StreamLens window shows the phone's battery and warns you (even when the window is closed)
   when it drops to 20%, 10% and 5%, so the stream doesn't stop because the phone ran out.
 - Closing the StreamLens window keeps it running next to the clock, so the camera keeps working.

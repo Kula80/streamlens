@@ -11,6 +11,10 @@ Zoom, Teams and browsers can pick like any webcam. People install it with **Stre
   address, a warning with the exact fix when Windows Firewall
   would block the phone (it reads the real firewall rules for StreamLens.exe), right-back screen
   settings with a live preview, Automatic / Show now / Keep hidden, camera size, start with Windows.
+- **Phone camera controls** (`receiver/PhoneControl.cpp`): zoom, brightness, exposure, white balance, focus and
+  Lock picture, sent to the phone. The phone puts its address, control port (9711) and a random key in the
+  video; StreamLens connects out to it over TCP, so there's no new firewall rule and only the computer
+  receiving the video can control the camera. `streamlens-cli` takes the same commands typed on its console.
   Closing the window keeps StreamLens running in the tray; only one copy runs at a time.
 - **Right-back screen** (`receiver/Slate.cpp`): shown whenever there's no phone video (before it
   connects, or after a 2-second drop), matching the OBS script's screen. Settings live in

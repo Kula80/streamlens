@@ -84,6 +84,13 @@
   .battery .fill { display: block; height: 100%; background: var(--live); }
   .battery.low .fill { background: var(--warn); }
   .battery.critical .fill { background: var(--bad); }
+  .segmented.two { grid-template-columns: repeat(2, 1fr); }
+  div.field { margin-top: 14px; }
+  input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  input[type=range]:disabled { opacity: .4; }
+  .field-head { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+  .field-head b { color: var(--text); font-weight: 600; }
+  .locked-note { color: var(--warn); }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -130,6 +137,49 @@
       </div>
     </section>
 
+    <section>
+      <h2>Phone camera controls</h2>
+      <p id="camOff" class="small muted" style="margin:0">Change the phone's zoom, brightness, colour and focus from here,
+        without walking to the phone. They appear when the phone is live (StreamLens 0.4.0 or newer on the phone).</p>
+      <div id="camOn" class="hidden">
+        <div class="row">
+          <button id="camLock" class="primary">🔒 Lock picture</button>
+          <span id="camLockText" class="small muted"></span>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Zoom</span><b id="zoomVal"></b></div>
+          <div class="row"><input type="range" id="zoom" step="0.1"><button data-cam-reset="zoom">1×</button></div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Brightness</span><b id="evVal"></b></div>
+          <div class="row"><input type="range" id="ev" step="1"><button data-cam-reset="ev">Reset</button></div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Exposure</span><span id="exposureText"></span></div>
+          <div class="segmented two" id="exposure">
+            <button data-exposure="auto">Auto</button><button data-exposure="locked">Locked</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>White balance</span></div>
+          <div class="row">
+            <select id="wb">
+              <option value="AUTO">Auto</option><option value="DAYLIGHT">Daylight</option>
+              <option value="CLOUDY">Cloudy</option><option value="TUNGSTEN">Tungsten (warm indoor bulbs)</option>
+              <option value="FLUORESCENT">Fluorescent</option>
+            </select>
+            <label class="check" style="margin:0; white-space:nowrap"><input type="checkbox" id="wbLock"> Lock colour</label>
+          </div>
+        </div>
+        <div class="field" id="focusField">
+          <div class="field-head"><span>Focus</span><b id="focusVal"></b></div>
+          <div class="row">
+            <span class="small muted">Far</span><input type="range" id="focus" step="0.05"><span class="small muted">Near</span>
+            <button id="focusAuto">Auto</button>
+          </div>
+        </div>
+      </div>
+    </section>
     <section>
       <h2>Right-back screen now</h2>
       <div class="segmented" id="modes">
@@ -245,6 +295,86 @@
   $("restart").addEventListener("click", () => send("restart"));
   $("openNetwork").addEventListener("click", () => send("networksettings"));
 
+  // ---- Phone camera controls: sent to the phone, which answers with its new settings ----
+  let cam = null;
+  const cmd = (text) => send("cam", { cmd: text });
+  const dragging = new Set();
+  const throttled = {};
+  function sendSoon(key, text) {
+    // At most about 12 changes a second while a slider moves; the last one always goes.
+    if (throttled[key]) { throttled[key].next = text; return; }
+    cmd(text);
+    throttled[key] = { next: null };
+    setTimeout(() => { const n = throttled[key].next; delete throttled[key]; if (n) sendSoon(key, n); }, 80);
+  }
+  const evLabel = (i) => {
+    const v = i * cam.evStep;
+    return v === 0 ? "Normal" : (v > 0 ? "+" : "") + v.toFixed(1);
+  };
+  const focusLabel = (d) => d === "auto" ? "Auto" : +d <= 0.01 ? "Far away (∞)" : (1 / d).toFixed(1) + " m";
+  for (const id of ["zoom", "ev", "focus"]) {
+    const el = $(id);
+    el.addEventListener("pointerdown", () => dragging.add(id));
+    el.addEventListener("pointerup", () => dragging.delete(id));
+    el.addEventListener("change", () => dragging.delete(id));
+  }
+  $("zoom").addEventListener("input", () => {
+    $("zoomVal").textContent = (+$("zoom").value).toFixed(1) + "×";
+    sendSoon("zoom", "zoom " + $("zoom").value);
+  });
+  $("ev").addEventListener("input", () => {
+    $("evVal").textContent = evLabel(+$("ev").value);
+    sendSoon("ev", "ev " + $("ev").value);
+  });
+  $("focus").addEventListener("input", () => {
+    $("focusVal").textContent = focusLabel(+$("focus").value);
+    sendSoon("focus", "focus " + $("focus").value);
+  });
+  document.querySelectorAll("[data-cam-reset]").forEach((b) => b.addEventListener("click", () =>
+    cmd(b.dataset.camReset === "zoom" ? "zoom 1" : "ev 0")));
+  document.querySelectorAll("[data-exposure]").forEach((b) => b.addEventListener("click", () =>
+    cmd("exposure " + b.dataset.exposure)));
+  $("focusAuto").addEventListener("click", () => cmd("focus auto"));
+  $("wb").addEventListener("change", () => cmd("wb " + $("wb").value));
+  $("wbLock").addEventListener("change", () => cmd("wblock " + ($("wbLock").checked ? "1" : "0")));
+  $("camLock").addEventListener("click", () => cmd(cam && cam.locked === "1" ? "unlock" : "lock"));
+
+  function showCamera(text) {
+    $("camOn").classList.toggle("hidden", !text);
+    $("camOff").classList.toggle("hidden", !!text);
+    if (!text) { cam = null; return; }
+    cam = Object.fromEntries(text.split(";").map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
+    cam.evStep = +cam.evStep || 1;
+    const locked = cam.locked === "1";
+    $("camLock").textContent = locked ? "🔓 Unlock picture" : "🔒 Lock picture";
+    $("camLock").classList.toggle("primary", !locked);
+    $("camLockText").innerHTML = locked
+      ? '<span class="locked-note">Brightness, focus and colour are locked.</span>'
+      : "Keeps brightness, focus and colour as they are now, so lights changing don't change the picture.";
+
+    const z = $("zoom");
+    z.min = cam.zoomMin; z.max = cam.zoomMax; z.disabled = +cam.zoomMax <= +cam.zoomMin;
+    if (!dragging.has("zoom")) { z.value = cam.zoom; $("zoomVal").textContent = (+cam.zoom).toFixed(1) + "×"; }
+
+    const manual = cam.exposure === "manual";
+    const ev = $("ev");
+    ev.min = cam.evMin; ev.max = cam.evMax; ev.disabled = manual || +cam.evMax <= +cam.evMin;
+    if (!dragging.has("ev")) { ev.value = cam.ev; $("evVal").textContent = manual ? "Fixed (locked)" : evLabel(+cam.ev); }
+
+    document.querySelectorAll("[data-exposure]").forEach((b) =>
+      b.classList.toggle("on", b.dataset.exposure === (manual ? "locked" : cam.exposure)));
+    $("exposureText").textContent = manual ? cam.exposureText.split(" · ").slice(1).join(" · ") : "";
+
+    $("wb").value = cam.wb;
+    $("wbLock").checked = cam.wblock === "1";
+
+    const f = $("focus");
+    $("focusField").classList.toggle("hidden", !(+cam.focusMax > 0));
+    f.min = 0; f.max = cam.focusMax;
+    if (!dragging.has("focus")) { f.value = cam.focus === "auto" ? 0 : cam.focus; $("focusVal").textContent = focusLabel(cam.focus); }
+    $("focusAuto").classList.toggle("primary", cam.focus === "auto");
+  }
+
   // ---- Firewall warnings: only when the phone really can't get through, never while it's live ----
   let network = { blocked: [] }, live = false;
   function showBlocked() {
@@ -311,6 +441,7 @@
         for (const e of m.events) { const li = document.createElement("li"); li.textContent = e; $("events").appendChild(li); }
         if (!m.events.length) $("events").innerHTML = "<li>Nothing yet.</li>";
         live = m.live;
+        showCamera(m.camera);
         showBlocked();
         break;
       }

@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Size
+import android.view.HapticFeedbackConstants
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager
@@ -34,10 +35,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.streamlens.app.camera.CameraCapabilities
 import com.streamlens.app.camera.CameraController
 import com.streamlens.app.camera.CameraControls
+import com.streamlens.app.camera.LockedColor
 import com.streamlens.app.camera.WhiteBalance
 import com.streamlens.app.net.NetworkCheck
 import com.streamlens.app.net.ObsFinder
 import com.streamlens.app.net.ObsNetworkPin
+import com.streamlens.app.net.RemoteControl
 import com.streamlens.app.net.SrtSender
 import com.streamlens.app.service.StreamService
 import java.util.Locale
@@ -56,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var lastStatus = EngineStatus()
     private val ui = Handler(Looper.getMainLooper())
     private val networkPin by lazy { ObsNetworkPin(this) }
+    private val remote = RemoteControl { line -> ui.post { onRemote(line) } }
 
     private val v by lazy { Views(this) }
 
@@ -71,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         settings = StreamSettings.load(this)
         engine = StreamEngine(this, ::render)
         caps = engine.cameraId?.let { CameraController.capabilities(this, it) }
+        runCatching { remote.start() }.onSuccess { engine.remoteInfo = "ctl=${remote.port};key=${remote.key}" }
 
         v.live.setOnClickListener { toggleLive() }
         v.settings.setOnClickListener { showSettings() }
@@ -90,6 +95,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
         networkPin.stop()
+        remote.stop()
         engine.release()
         StreamService.stop(this)
         super.onDestroy()
@@ -310,11 +316,22 @@ class MainActivity : AppCompatActivity() {
             if (controls.manualIso != null) exposureToAuto()
             else set(controls.copy(exposureLocked = !controls.exposureLocked))
         }
-        v.wbLock.setOnClickListener { set(controls.copy(whiteBalanceLocked = !controls.whiteBalanceLocked)) }
+        v.wbLock.setOnClickListener {
+            set(controls.copy(whiteBalanceLocked = !controls.whiteBalanceLocked, lockedColor = null))
+        }
+        v.preview.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            lockPicture()
+            true
+        }
+        v.preview.setOnClickListener {
+            if (!pictureLocked()) toast("Press and hold the picture to lock exposure, focus and colour")
+        }
+        v.pictureLock.setOnClickListener { unlockPicture() }
         v.natural.setOnClickListener { set(controls.copy(natural = !controls.natural)) }
         v.wb.setOnClickListener {
             val all = WhiteBalance.entries
-            set(controls.copy(whiteBalance = all[(controls.whiteBalance.ordinal + 1) % all.size]))
+            set(controls.copy(whiteBalance = all[(controls.whiteBalance.ordinal + 1) % all.size], lockedColor = null))
         }
         v.ev.setOnClickListener {
             if (controls.manualIso != null) toast("EV only works in auto. Tap Exposure to go back to auto.") else openDial(Dial.EV)
@@ -343,6 +360,114 @@ class MainActivity : AppCompatActivity() {
             v.sliderPanel.visibility = View.GONE
             dial = null
         }
+    }
+
+    /**
+     * Press and hold: keep the picture exactly as it is now, so a light change, someone walking past
+     * or a bright screen doesn't change brightness, focus or colour. Uses exact camera values where
+     * the phone allows, so the lock also holds when the camera restarts for Go live.
+     */
+    private fun lockPicture(fromRemote: Boolean = false) {
+        if (pictureLocked()) return if (fromRemote) Unit else toast("Already locked. Tap the yellow box to unlock.")
+        val c = caps ?: return
+        val r = engine.cameraReading() ?: return toast("The camera isn't ready yet")
+        var next = controls.copy(whiteBalanceLocked = true, exposureLocked = true)
+
+        val iso = r.iso
+        val exposure = r.exposureNs
+        if (c.manualSensor && iso != null && exposure != null && c.isoRange != null) {
+            // A shutter longer than one frame would lower the frame rate; make up for it with ISO.
+            val maxNs = 1_000_000_000L / settings.fps
+            val shutter = exposure.coerceAtMost(maxNs)
+            val gain = (iso * exposure.toDouble() / shutter).roundToInt()
+            next = next.copy(
+                manualIso = gain.coerceIn(c.isoRange.lower, c.isoRange.upper),
+                manualExposureNs = shutter,
+                exposureLocked = false,
+            )
+        }
+
+        val focus = r.focusDiopters
+        if (c.minFocusDiopters > 0f && focus != null) next = next.copy(manualFocus = focus.coerceIn(0f, c.minFocusDiopters))
+
+        val gains = r.gains
+        val transform = r.transform
+        if (c.manualColor && gains != null && transform != null) next = next.copy(lockedColor = LockedColor(gains, transform))
+
+        closeDial()
+        set(next)
+        toast("Picture locked")
+    }
+
+    /** A change from StreamLens for Windows; goes through the same steps as the buttons on the phone. */
+    private fun onRemote(line: String) {
+        val c = caps ?: return
+        val (command, value) = RemoteControl.parse(line)
+        when (command) {
+            "lock" -> lockPicture(fromRemote = true)
+            "unlock" -> if (pictureLocked()) unlockPicture()
+            "zoom" -> value.toFloatOrNull()?.let { z ->
+                c.zoomRange?.let { set(controls.copy(zoom = z.coerceIn(it.lower, it.upper))) }
+            }
+            "ev" -> value.toIntOrNull()?.let { ev ->
+                if (controls.manualIso == null) set(controls.copy(evIndex = ev.coerceIn(c.evRange.lower, c.evRange.upper)))
+            }
+            "exposure" -> when (value) {
+                "auto" -> exposureToAuto()
+                "locked" -> if (controls.manualIso == null) set(controls.copy(exposureLocked = true))
+            }
+            "wb" -> WhiteBalance.entries.firstOrNull { it.name == value }?.let {
+                set(controls.copy(whiteBalance = it, lockedColor = null))
+            }
+            "wblock" -> set(controls.copy(whiteBalanceLocked = value == "1", lockedColor = null))
+            "focus" -> if (value == "auto") set(controls.copy(manualFocus = null))
+            else value.toFloatOrNull()?.let { d ->
+                if (c.minFocusDiopters > 0f) set(controls.copy(manualFocus = d.coerceIn(0f, c.minFocusDiopters)))
+            }
+        }
+        // A remote change could leave an open slider on the phone showing an old value.
+        if (dial != null) closeDial()
+    }
+
+    /** The camera's settings and limits, sent to StreamLens for Windows after every change. */
+    private fun remoteState(): String {
+        val c = caps ?: return ""
+        val f = { x: Float -> String.format(Locale.US, "%.3f", x) }
+        return listOf(
+            "zoom" to f(controls.zoom),
+            "zoomMin" to f(c.zoomRange?.lower ?: 1f),
+            "zoomMax" to f(c.zoomRange?.upper ?: 1f),
+            "ev" to controls.evIndex.toString(),
+            "evMin" to c.evRange.lower.toString(),
+            "evMax" to c.evRange.upper.toString(),
+            "evStep" to f(c.evStep),
+            "exposure" to if (controls.manualIso != null) "manual" else if (controls.exposureLocked) "locked" else "auto",
+            "exposureText" to v.aeLock.text.toString() + " · " + v.iso.text + " · " + v.shutter.text,
+            "wb" to controls.whiteBalance.name,
+            "wblock" to if (controls.whiteBalanceLocked || controls.lockedColor != null) "1" else "0",
+            "focus" to (controls.manualFocus?.let(f) ?: "auto"),
+            "focusMax" to f(c.minFocusDiopters),
+            "locked" to if (pictureLocked()) "1" else "0",
+        ).joinToString(";") { "${it.first}=${it.second.replace(";", ",")}" }
+    }
+
+    private fun unlockPicture() {
+        closeDial()
+        set(
+            controls.copy(
+                manualIso = null, manualExposureNs = null, exposureLocked = false,
+                whiteBalanceLocked = false, lockedColor = null, manualFocus = null,
+            ),
+        )
+        toast("Back to auto")
+    }
+
+    private fun pictureLocked() =
+        (controls.exposureLocked || controls.manualIso != null) && controls.whiteBalanceLocked
+
+    private fun closeDial() {
+        v.sliderPanel.visibility = View.GONE
+        dial = null
     }
 
     private fun exposureToAuto() {
@@ -445,7 +570,9 @@ class MainActivity : AppCompatActivity() {
         v.iso.text = controls.manualIso?.let { "ISO $it" } ?: "ISO auto"
         v.shutter.text = controls.manualExposureNs?.let { "Shutter 1/${(1_000_000_000.0 / it).roundToInt()}" } ?: "Shutter auto"
         v.wb.text = "WB ${controls.whiteBalance.label}"
-        v.wbLock.text = if (controls.whiteBalanceLocked) "WB: locked" else "WB: free"
+        v.wbLock.text = if (controls.whiteBalanceLocked || controls.lockedColor != null) "WB: locked" else "WB: free"
+        v.pictureLock.visibility = if (pictureLocked()) View.VISIBLE else View.GONE
+        remote.publish(remoteState())
         v.focus.text = controls.manualFocus?.let {
             if (it == 0f) "Focus ∞" else String.format(Locale.US, "Focus %.1f m", 1 / it)
         } ?: "Focus auto"
@@ -657,5 +784,6 @@ class MainActivity : AppCompatActivity() {
         val focus = a.findViewById<Button>(R.id.focus)
         val zoom = a.findViewById<Button>(R.id.zoom)
         val natural = a.findViewById<Button>(R.id.natural)
+        val pictureLock = a.findViewById<TextView>(R.id.pictureLock)
     }
 }

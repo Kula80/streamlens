@@ -8,6 +8,10 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.RggbChannelVector
 import android.media.MediaCodec
 import android.os.Build
 import android.os.Handler
@@ -29,6 +33,8 @@ data class CameraCapabilities(
     val zoomRange: Range<Float>?,
     val canDisableNoiseReduction: Boolean,
     val canDisableSharpening: Boolean,
+    /** Colour can be fixed to exact values, so a white balance lock survives the camera reopening. */
+    val manualColor: Boolean = false,
 )
 
 enum class WhiteBalance(val label: String, val mode: Int) {
@@ -56,6 +62,19 @@ data class CameraControls(
     val zoom: Float = 1f,
     /** Turns off the phone's noise reduction and sharpening for a cleaner, more natural image. */
     val natural: Boolean = true,
+    /** Exact colour from a picture lock; replaces the white balance preset while set. */
+    val lockedColor: LockedColor? = null,
+)
+
+data class LockedColor(val gains: RggbChannelVector, val transform: ColorSpaceTransform)
+
+/** What auto exposure, autofocus and auto white balance chose for the latest frame. */
+data class CameraReading(
+    val iso: Int?,
+    val exposureNs: Long?,
+    val focusDiopters: Float?,
+    val gains: RggbChannelVector?,
+    val transform: ColorSpaceTransform?,
 )
 
 @SuppressLint("MissingPermission")
@@ -91,6 +110,7 @@ class CameraController(private val context: Context) {
                 } else null,
                 canDisableNoiseReduction = nr.contains(CameraMetadata.NOISE_REDUCTION_MODE_OFF),
                 canDisableSharpening = edge.contains(CameraMetadata.EDGE_MODE_OFF),
+                manualColor = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING),
             )
         }
 
@@ -142,6 +162,29 @@ class CameraController(private val context: Context) {
     var controls = CameraControls()
         private set
 
+    /** Latest values the camera chose, read when the picture is locked. */
+    @Volatile
+    var reading: CameraReading? = null
+        private set
+
+    /**
+     * A new session starts from default exposure and colour, so a lock applied straight away would
+     * freeze those. Run in auto for a moment first, then lock.
+     */
+    private var settling = false
+
+    private val readings = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            reading = CameraReading(
+                iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
+                exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                focusDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS),
+                transform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM),
+            )
+        }
+    }
+
     fun open(id: String, surfaces: List<Surface>, fpsRange: Range<Int>, listener: Listener) {
         targets = surfaces
         fps = fpsRange
@@ -171,6 +214,15 @@ class CameraController(private val context: Context) {
         camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
                 session = s
+                if (needsSettling(controls)) {
+                    settling = true
+                    handler.postDelayed({
+                        if (session === s) {
+                            settling = false
+                            apply(controls)
+                        }
+                    }, 1000)
+                }
                 apply(controls)
                 listener.onCameraReady()
             }
@@ -181,8 +233,20 @@ class CameraController(private val context: Context) {
         }, handler)
     }
 
+    /** Locks that hold whatever the camera last chose, rather than exact values. */
+    private fun needsSettling(c: CameraControls): Boolean {
+        val exactExposure = caps?.manualSensor == true && c.manualIso != null && c.manualExposureNs != null
+        val exactColor = caps?.manualColor == true && c.lockedColor != null
+        return (c.exposureLocked && !exactExposure) || (c.whiteBalanceLocked && !exactColor)
+    }
+
     fun apply(newControls: CameraControls) {
         controls = newControls
+        val wanted = if (settling) newControls.copy(exposureLocked = false, whiteBalanceLocked = false) else newControls
+        send(wanted)
+    }
+
+    private fun send(newControls: CameraControls) {
         val camera = device ?: return
         val s = session ?: return
         val c = caps ?: return
@@ -206,8 +270,16 @@ class CameraController(private val context: Context) {
                 r.set(CaptureRequest.CONTROL_AE_LOCK, newControls.exposureLocked)
             }
 
-            r.set(CaptureRequest.CONTROL_AWB_MODE, newControls.whiteBalance.mode)
-            r.set(CaptureRequest.CONTROL_AWB_LOCK, newControls.whiteBalanceLocked)
+            val color = newControls.lockedColor
+            if (color != null && c.manualColor) {
+                r.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_OFF)
+                r.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
+                r.set(CaptureRequest.COLOR_CORRECTION_GAINS, color.gains)
+                r.set(CaptureRequest.COLOR_CORRECTION_TRANSFORM, color.transform)
+            } else {
+                r.set(CaptureRequest.CONTROL_AWB_MODE, newControls.whiteBalance.mode)
+                r.set(CaptureRequest.CONTROL_AWB_LOCK, newControls.whiteBalanceLocked)
+            }
 
             val focus = newControls.manualFocus
             if (focus != null && c.minFocusDiopters > 0f) {
@@ -236,7 +308,7 @@ class CameraController(private val context: Context) {
                 r.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_HIGH_QUALITY)
             }
 
-            s.setRepeatingRequest(r.build(), null, handler)
+            s.setRepeatingRequest(r.build(), readings, handler)
         } catch (e: Exception) {
             Log.w(TAG, "Could not apply camera controls", e)
         }

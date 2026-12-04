@@ -13,6 +13,14 @@ class PhoneInfoSeiTest {
     }
 
     @Test
+    fun remoteControlAddressFollowsBattery() {
+        assertEquals(
+            "battery=57;charging=0;ip=192.168.1.5;ctl=9711;key=ab12",
+            PhoneInfoSei.text(57, false, "ip=192.168.1.5;ctl=9711;key=ab12"),
+        )
+    }
+
+    @Test
     fun hevcAndH264HeadersAndPayload() {
         val text = PhoneInfoSei.text(9, false)
         for ((hevc, header) in listOf(true to byteArrayOf(0x4E, 0x01), false to byteArrayOf(0x06))) {

@@ -39,6 +39,16 @@ bool Engine::start() {
     screens_ = drawScreens();
     liveFrame_.assign(frameBytes_, 0);
     running_ = true;
+    control_ = std::make_unique<PhoneControl>([this](const std::string& camera) {
+        Status copy;
+        {
+            std::lock_guard<std::mutex> g(lock_);
+            if (camera == status_.camera) return;
+            status_.camera = camera;
+            copy = status_;
+        }
+        if (onStatus_) onStatus_(copy);
+    });
 
     receiver_ = std::make_unique<Receiver>(
         config_,
@@ -74,6 +84,7 @@ void Engine::stop() {
     if (watcher_.joinable()) watcher_.join();
     if (sender_.joinable()) sender_.join();
     receiver_.reset();
+    control_.reset();
     scDeleteCamera(camera_);
     camera_ = nullptr;
 }
@@ -104,6 +115,7 @@ void Engine::report(std::string text) {
 }
 
 void Engine::phoneInfo(const PhoneInfo& info) {
+    if (control_ && info.controlPort > 0) control_->setTarget(info.ip, info.controlPort, info.controlKey);
     Status copy;
     {
         std::lock_guard<std::mutex> g(lock_);

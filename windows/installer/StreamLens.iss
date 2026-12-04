@@ -5,7 +5,7 @@
 ; Private/Domain networks, adds shortcuts, and appears in Apps & features for uninstalling. It also replaces
 ; an installation made with the older pen-drive kit (same folder, shortcut and firewall rule names).
 
-#define AppVersion "0.3.0"
+#define AppVersion "0.4.0"
 #ifndef FFmpegDir
   #define FFmpegDir "C:\Projects\tools\ffmpeg\ffmpeg-n9.0.2-48-gd4070a14ce-win64-lgpl-shared-9.0"
 #endif

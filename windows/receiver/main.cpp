@@ -59,12 +59,17 @@ int main(int argc, char** argv) {
     std::string lastText;
     int lastBattery = -1;
     bool lastCharging = false;
+    std::string lastCamera;
     Engine engine(config, fps, settingsPath, [&](const Engine::Status& s) {
         std::lock_guard<std::mutex> g(printLock);
         if (s.text != lastText) std::printf("%s\n", s.text.c_str());
         if (s.battery >= 0 && (s.battery != lastBattery || s.charging != lastCharging)) {
             std::printf("Phone battery: %d%%%s\n", s.battery, s.charging ? " (charging)" : "");
         }
+        if (s.camera != lastCamera) {
+            std::printf("Phone camera: %s\n", s.camera.empty() ? "controls unavailable" : s.camera.c_str());
+        }
+        lastCamera = s.camera;
         lastText = s.text;
         lastBattery = s.battery;
         lastCharging = s.charging;
@@ -78,6 +83,17 @@ int main(int argc, char** argv) {
     std::printf("StreamLens Camera is on (%dx%d, %.0f fps). In OBS: + > Video Capture Device > StreamLens Camera.\n",
                 config.outWidth, config.outHeight, fps);
     std::printf("Right-back screen settings: %ls\n", settingsPath.c_str());
+
+    std::printf("Type a camera command (for example: zoom 2, ev 3, lock, unlock) and press Enter.\n");
+    // Camera commands typed (or piped in) go to the phone, like the controls in the StreamLens window.
+    std::thread([&engine] {
+        char line[256];
+        while (std::fgets(line, sizeof line, stdin)) {
+            std::string command(line);
+            while (!command.empty() && (command.back() == '\n' || command.back() == '\r')) command.pop_back();
+            if (!command.empty() && !engine.cameraCommand(command)) std::printf("Phone camera not reachable\n");
+        }
+    }).detach();
 
     while (g_running) std::this_thread::sleep_for(std::chrono::milliseconds(200));
     engine.stop();

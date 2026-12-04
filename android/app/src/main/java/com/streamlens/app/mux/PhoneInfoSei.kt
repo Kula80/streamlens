@@ -7,15 +7,17 @@ import java.io.ByteArrayOutputStream
  *
  * Decoders, OBS and other players skip it; StreamLens for Windows reads it and shows the phone's battery,
  * so whoever runs the stream sees it running low even when they're away from the phone. Travelling with the
- * video means it needs no extra port and follows every reconnect. Payload text: "battery=57;charging=1".
+ * video means it needs no extra port and follows every reconnect. Payload text: "battery=57;charging=1", plus
+ * "ip=…;ctl=…;key=…" for the camera remote control (see net/RemoteControl.kt).
  */
 object PhoneInfoSei {
 
     /** Marks StreamLens messages among other user data. Must match kPhoneInfoUuid in windows/receiver/PhoneInfo.cpp. */
     val UUID: ByteArray = "StreamLens.phone".toByteArray(Charsets.US_ASCII)
 
-    fun text(batteryPercent: Int, charging: Boolean) =
-        "battery=${batteryPercent.coerceIn(0, 100)};charging=${if (charging) 1 else 0}"
+    fun text(batteryPercent: Int, charging: Boolean, extra: String = "") =
+        "battery=${batteryPercent.coerceIn(0, 100)};charging=${if (charging) 1 else 0}" +
+            if (extra.isEmpty()) "" else ";$extra"
 
     /** One complete Annex-B SEI NAL unit, ready to sit in an access unit before the first slice. */
     fun nal(hevc: Boolean, text: String): ByteArray {

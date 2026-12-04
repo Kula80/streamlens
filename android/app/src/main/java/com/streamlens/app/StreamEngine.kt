@@ -74,6 +74,13 @@ class StreamEngine(private val context: Context, private val onStatus: (EngineSt
         camera?.apply(newControls)
     }
 
+    /** "ctl=<port>;key=<key>" for the camera remote control, put in the video next to the battery. */
+    @Volatile
+    var remoteInfo: String = ""
+
+    /** What the camera's auto modes chose for the latest frame; null before the camera is running. */
+    fun cameraReading() = camera?.reading
+
     fun goLive(s: StreamSettings) {
         val id = cameraId ?: return update { it.copy(error = "No back camera found") }
         val preview = previewSurface ?: return
@@ -108,7 +115,7 @@ class StreamEngine(private val context: Context, private val onStatus: (EngineSt
             bitrateBps = bitrate,
             onFrame = { data, ptsUs, key -> newSender.offer(muxer.mux(data, ptsUs, key), key) },
             onError = { e -> update { it.copy(error = "Encoder error: ${e.message}") } },
-            extraNal = phoneInfoEverySecond(codec == Codec.HEVC),
+            extraNal = phoneInfoEverySecond(codec == Codec.HEVC, s.host, s.port),
         )
         encoder = newEncoder
         sender = newSender
@@ -124,9 +131,13 @@ class StreamEngine(private val context: Context, private val onStatus: (EngineSt
         newSender.start()
     }
 
-    /** Puts the battery level into the video about once a second, so StreamLens for Windows can show it. */
-    private fun phoneInfoEverySecond(hevc: Boolean): () -> ByteArray? {
+    /**
+     * Puts the battery level, and where to reach the camera remote control, into the video about once a
+     * second, so StreamLens for Windows can show the battery and offer the camera controls.
+     */
+    private fun phoneInfoEverySecond(hevc: Boolean, host: String, port: Int): () -> ByteArray? {
         var lastMs = 0L
+        var ip: String? = null
         return {
             val now = SystemClock.elapsedRealtime()
             if (now - lastMs < 1000) null else {
@@ -135,11 +146,22 @@ class StreamEngine(private val context: Context, private val onStatus: (EngineSt
                     val level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 /
                         b.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
                     val charging = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-                    if (level < 0) null else PhoneInfoSei.nal(hevc, PhoneInfoSei.text(level, charging))
+                    if (ip.isNullOrEmpty()) ip = localAddressToward(host, port)
+                    val remote = remoteInfo
+                    val extra = if (remote.isEmpty() || ip.isNullOrEmpty()) "" else "ip=$ip;$remote"
+                    if (level < 0) null else PhoneInfoSei.nal(hevc, PhoneInfoSei.text(level, charging, extra))
                 }
             }
         }
     }
+
+    /** This phone's address on the network that reaches the computer (no packets are sent). */
+    private fun localAddressToward(host: String, port: Int): String = runCatching {
+        java.net.DatagramSocket().use { socket ->
+            socket.connect(java.net.InetSocketAddress(host, port))
+            socket.localAddress.hostAddress?.takeIf { !socket.localAddress.isAnyLocalAddress } ?: ""
+        }
+    }.getOrDefault("")
 
     fun stopLive(reopenPreview: Boolean = true) {
         val wasLive = isLive
